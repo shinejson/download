@@ -268,16 +268,24 @@ function getDashboardPayload(opt_sid) {
     if (catCol === -1) catCol = lastCol > 1 ? 1 : 0;
 
     const counts = {};
-    catLabels.forEach(l => { counts[l] = 0; });
+    // Map lowercased category label -> canonical (original-cased) label so
+    // items like "STARTER" match the categories sheet entry "Starters".
+    const catLabelMap = {};
+    catLabels.forEach(l => {
+      counts[l] = 0;
+      catLabelMap[String(l).trim().toLowerCase()] = l;
+    });
     let otherCount = 0;
 
     rawItems.forEach(r => {
       const cVal = String(r[catCol] || '').trim();
-      if (cVal && counts.hasOwnProperty(cVal)) {
-        counts[cVal]++;
-      } else if (cVal) {
+      if (!cVal) return;
+      const canon = catLabelMap[cVal.toLowerCase()];
+      if (canon) {
+        counts[canon]++;
+      } else {
         otherCount++;
-        counts[cVal] = (counts[cVal] || 0) + 1;
+        counts['Other'] = (counts['Other'] || 0) + 1;
       }
     });
 
@@ -287,8 +295,9 @@ function getDashboardPayload(opt_sid) {
       catData.push(otherCount);
     }
 
-    itemDistLabels = Object.keys(counts);
-    itemDistData = itemDistLabels.map(k => counts[k]);
+    // Bar chart labels: categories (canonical casing) plus Other when present.
+    itemDistLabels = catLabels.slice();
+    itemDistData = catData.slice();
   }
 
   return {
