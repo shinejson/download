@@ -876,8 +876,8 @@ var App = window.App = (function () {
     } catch { return String(d); }
   }
 
-  function logout(force = false) {
-    if (!force && !window.confirm('Are you sure you want to log out?')) return;
+  async function logout(force = false) {
+    if (!force && !(await confirmModal('Are you sure you want to log out?', 'Logout'))) return;
     const auth = getStoredAuth();
     const sid = (auth && auth.user && auth.user.sid) || '';
     clearStoredAuth();
@@ -1086,6 +1086,35 @@ var App = window.App = (function () {
   function confirmDelete(msg) {
     return new Promise((resolve) => {
       if (window.confirm(msg || 'Delete this record?')) resolve();
+    });
+  }
+
+  function confirmModal(message, title) {
+    return new Promise((resolve) => {
+      const backdrop = document.createElement('div');
+      backdrop.className = 'modal-backdrop show';
+      backdrop.innerHTML = `
+        <div class="modal" style="max-width: 460px;">
+          <div class="modal-header">
+            <h3>${esc(title || 'Confirm')}</h3>
+            <button class="modal-close" type="button">&times;</button>
+          </div>
+          <div class="modal-body" style="padding: 24px;">
+            <p style="color: var(--text); font-size: 15px; line-height: 1.5; margin: 0;">${esc(message || 'Are you sure?')}</p>
+          </div>
+          <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:10px;">
+            <button class="btn btn-secondary" type="button" data-cancel>Cancel</button>
+            <button class="btn btn-danger" type="button" data-confirm>Confirm</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(backdrop);
+
+      function close() { backdrop.remove(); resolve(false); }
+      backdrop.querySelector('.modal-close').onclick = close;
+      backdrop.querySelector('[data-cancel]').onclick = close;
+      backdrop.querySelector('[data-confirm]').onclick = () => { close(); resolve(true); };
+      backdrop.onclick = (e) => { if (e.target === backdrop) close(); };
     });
   }
 
