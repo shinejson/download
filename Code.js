@@ -157,11 +157,13 @@ function getDashboardPayload(opt_sid) {
 
   const catSheet = getSheetByNameLoose('categories');
   const itemSheet = getSheetByNameLoose('items');
+  const mealSheet = getSheetByNameLoose('meals');
   const menuSheet = getSheetByNameLoose('menu');
   const userSheet = canViewUsers ? getSheetByNameLoose('users') : null;
 
   const catCount = catSheet && catSheet.getLastRow() > 1 ? catSheet.getLastRow() - 1 : 0;
   const itemCount = itemSheet && itemSheet.getLastRow() > 1 ? itemSheet.getLastRow() - 1 : 0;
+  const mealCount = mealSheet && mealSheet.getLastRow() > 1 ? mealSheet.getLastRow() - 1 : 0;
   const menuCount = menuSheet && menuSheet.getLastRow() > 1 ? menuSheet.getLastRow() - 1 : 0;
   const userCount = userSheet && userSheet.getLastRow() > 1 ? userSheet.getLastRow() - 1 : (canViewUsers ? 0 : null);
 
@@ -293,6 +295,7 @@ function getDashboardPayload(opt_sid) {
     stats: {
       categories: catCount,
       items: itemCount,
+      meals: mealCount,
       menu: menuCount,
       users: userCount,
       upcoming: upcoming

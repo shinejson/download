@@ -13,7 +13,7 @@ Pages.dashboard = (function () {
 
   function cacheElements() {
     els.refreshBtn = document.getElementById('dashboardRefresh');
-    ['categories', 'items', 'menu', 'users', 'upcoming'].forEach(function (key) {
+    ['categories', 'items', 'meals', 'menu', 'users', 'upcoming'].forEach(function (key) {
       els[key] = document.querySelector('[data-stat="' + key + '"]');
       els[key + 'Badge'] = document.querySelector('[data-stat-badge="' + key + '"]');
     });
@@ -364,6 +364,7 @@ Pages.dashboard = (function () {
     if (!stats) return;
     setStat('categories', stats.categories);
     setStat('items', stats.items);
+    setStat('meals', stats.meals);
     setStat('menu', stats.menu);
 
     var userCard = els.users ? els.users.closest('.stat-card') : null;
