@@ -207,6 +207,9 @@ function sendConferenceAlert_(action, conferenceRecord) {
     const settings = getSettingsMap();
     if (settings['email_notifications_enabled'] !== 'true') return;
 
+    // Drafts are working copies: never send notification emails for drafts.
+    if (conferenceRecord && String(conferenceRecord.status || '').trim().toLowerCase() === 'draft') return;
+
     if (action === 'create' && settings['email_notify_on_create'] !== 'true') return;
     if (action === 'edit' && settings['email_notify_on_edit'] !== 'true') return;
     if (action === 'approve' && settings['email_notify_on_edit'] !== 'true' && settings['email_notify_on_create'] !== 'true') return;

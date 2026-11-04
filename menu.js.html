@@ -1593,6 +1593,12 @@ Pages.menu = (function () {
         menu: JSON.stringify(structuredMenu)
       };
 
+      // A draft that is saved (submitted) moves to Pending so an admin can review
+      // and approve it. "Save as Draft" keeps it as Draft and is handled separately.
+      if (isEdit && record && String(record.status || '').trim().toLowerCase() === 'draft' && confStatus !== 'Approved') {
+        payload.status = 'Pending';
+      }
+
       const saveBtn = backdrop.querySelector('#builderSaveBtn');
       saveBtn.disabled = true;
       saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';

@@ -80,7 +80,10 @@ function createMenu(data) {
   }
 
   const created = createRow_(MENU_SHEET, data);
-  try { sendConferenceAlert_('create', created); } catch (e) {}
+  // Drafts are working copies and must not trigger notification emails.
+  if (String(created.status || '').trim().toLowerCase() !== 'draft') {
+    try { sendConferenceAlert_('create', created); } catch (e) {}
+  }
   return created;
 }
 
@@ -97,8 +100,20 @@ function updateMenu(id, data) {
     } catch (e) {}
   }
 
+  // Capture the status before the update so draft saves can be identified.
+  // Drafts are working copies and must not trigger notification emails.
+  let wasDraft = false;
+  try {
+    const existing = (readAll_(MENU_SHEET) || []).find(r => String(r.mid) === String(id));
+    if (existing && String(existing.status || '').trim().toLowerCase() === 'draft') {
+      wasDraft = true;
+    }
+  } catch (e) {}
+
   const updated = updateRow_(MENU_SHEET, MENU_ID, id, data);
-  try { sendConferenceAlert_('edit', updated); } catch (e) {}
+  if (!wasDraft) {
+    try { sendConferenceAlert_('edit', updated); } catch (e) {}
+  }
   return updated;
 }
 
