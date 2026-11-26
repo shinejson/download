@@ -217,16 +217,16 @@
       '<td>' + visitStatusBadge(r.visit_status) + '</td>' +
       '<td>' +
         '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
-          actionBtn('fa-eye', 'View', 'data-gv-view="' + id + '"', 'var(--text-light)') +
+          actionBtn('eye', 'View', 'data-gv-view="' + id + '"', 'var(--text-light)') +
           (App.can('guest_visits.edit') ?
-            actionBtn('fa-pen', 'Edit', 'data-gv-edit="' + id + '"', 'var(--primary)') +
+            actionBtn('pen', 'Edit', 'data-gv-edit="' + id + '"', 'var(--primary)') +
             (String(r.visit_status || '').toLowerCase() === 'scheduled' ?
-              actionBtn('fa-door-open', 'Check In', 'data-gv-checkin="' + id + '"', '#10b981') : '') +
+              actionBtn('door-open', 'Check In', 'data-gv-checkin="' + id + '"', '#10b981') : '') +
             (String(r.visit_status || '').toLowerCase() === 'checked_in' ?
-              actionBtn('fa-door-closed', 'Check Out', 'data-gv-checkout="' + id + '"', '#3b82f6') : '')
+              actionBtn('door-closed', 'Check Out', 'data-gv-checkout="' + id + '"', '#3b82f6') : '')
             : '') +
           (App.can('guest_visits.delete') ?
-            actionBtn('fa-trash', 'Delete', 'data-gv-delete="' + id + '"', '#ef4444') : '') +
+            actionBtn('trash', 'Delete', 'data-gv-delete="' + id + '"', '#ef4444') : '') +
         '</div>' +
       '</td>' +
     '</tr>';
