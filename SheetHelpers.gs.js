@@ -8,7 +8,8 @@ const SHEET_HEADERS = {
   items: ['ID', 'Items Name'],
   menu: ['mid', 'conference name', 'date', 'pax', 'menu', 'remarks', 'status'],
   users: ['userid', 'firstname', 'lastname', 'contact', 'email', 'username', 'password', 'role', 'department', 'status'],
-  settings: ['key', 'value']
+  settings: ['key', 'value'],
+  guest_visits: ['vid', 'visitor_name', 'visitor_contact', 'guest_room', 'guest_name', 'guest_response', 'visit_time', 'leave_time', 'purpose', 'notes', 'visit_status', 'recorded_by', 'created_at']
 };
 
 function getSheet_(name) {
@@ -22,7 +23,8 @@ function getSheet_(name) {
       'categories': ['categories', 'Categories', 'category', 'Category'],
       'menu': ['menu', 'Menu'],
       'users': ['users', 'Users'],
-      'settings': ['settings', 'Settings']
+      'settings': ['settings', 'Settings'],
+      'guest_visits': ['guest_visits', 'Guest Visits', 'GuestVisits', 'guest visits']
     };
     const candidates = aliases[norm] || [name];
     for (let i = 0; i < candidates.length; i++) {

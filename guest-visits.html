@@ -1,0 +1,278 @@
+<div class="card">
+  <div class="card-header-bar">
+    <h3><i class="fa-solid fa-person-walking-arrow-right"></i> Guest Visit Log</h3>
+    <button class="btn btn-primary" id="gvAddBtn" type="button">
+      <i class="fa-solid fa-plus"></i> Register Visit
+    </button>
+  </div>
+
+  <!-- Summary Stats Strip -->
+  <div id="gvStatsStrip" style="display:flex;flex-wrap:wrap;gap:10px;padding:14px 0 6px;">
+    <div class="gv-stat-chip" data-filter-status="all">
+      <i class="fa-solid fa-list" style="color:#6366f1;"></i>
+      <span id="gvStatTotal">0</span> Total
+    </div>
+    <div class="gv-stat-chip" data-filter-status="scheduled">
+      <i class="fa-solid fa-clock" style="color:#f59e0b;"></i>
+      <span id="gvStatScheduled">0</span> Scheduled
+    </div>
+    <div class="gv-stat-chip" data-filter-status="checked_in">
+      <i class="fa-solid fa-door-open" style="color:#10b981;"></i>
+      <span id="gvStatIn">0</span> Checked In
+    </div>
+    <div class="gv-stat-chip" data-filter-status="checked_out">
+      <i class="fa-solid fa-door-closed" style="color:#3b82f6;"></i>
+      <span id="gvStatOut">0</span> Checked Out
+    </div>
+    <div class="gv-stat-chip" data-filter-status="cancelled">
+      <i class="fa-solid fa-ban" style="color:#ef4444;"></i>
+      <span id="gvStatCancelled">0</span> Cancelled
+    </div>
+  </div>
+
+  <!-- Filter Bar -->
+  <div class="advanced-filter-bar">
+    <div class="filter-group-main">
+      <div class="search-box">
+        <i class="fa-solid fa-magnifying-glass search-icon"></i>
+        <input type="text" class="search-input" id="gvSearchInput"
+               placeholder="Search visitor, guest name, room, contact...">
+        <button class="search-clear-btn" id="gvSearchClearBtn" type="button"
+                style="display:none;" title="Clear search" aria-label="Clear search">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="filter-group-controls">
+      <label class="filter-control">
+        <i class="fa-solid fa-reply"></i> Guest Response:
+        <select class="filter-select" id="gvResponseFilter" aria-label="Filter by guest response">
+          <option value="all">All Responses</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="denied">Denied</option>
+        </select>
+      </label>
+
+      <label class="filter-control">
+        <i class="fa-solid fa-toggle-on"></i> Visit Status:
+        <select class="filter-select" id="gvStatusFilter" aria-label="Filter by visit status">
+          <option value="all">All Statuses</option>
+          <option value="scheduled">Scheduled</option>
+          <option value="checked_in">Checked In</option>
+          <option value="checked_out">Checked Out</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </label>
+
+      <label class="filter-control">
+        <i class="fa-solid fa-arrow-down-a-z"></i> Sort:
+        <select class="filter-select" id="gvSortOrder" aria-label="Sort visits">
+          <option value="newest">Newest First</option>
+          <option value="oldest">Oldest First</option>
+          <option value="visitor_asc">Visitor A → Z</option>
+          <option value="room_asc">Room No. A → Z</option>
+          <option value="visit_time">Visit Time</option>
+        </select>
+      </label>
+
+      <button type="button" class="btn btn-secondary btn-sm" id="gvResetFiltersBtn" title="Reset filters">
+        <i class="fa-solid fa-arrow-rotate-left"></i> Reset
+      </button>
+    </div>
+  </div>
+
+  <!-- Bulk Action Bar -->
+  <div id="gvBulkBar" class="bulk-action-bar" style="display:none;"></div>
+
+  <!-- Table -->
+  <div id="gvTableWrap">
+    <div class="loading"><div class="spinner"></div>Loading guest visits...</div>
+  </div>
+</div>
+
+<!-- ===== REGISTER / EDIT VISIT MODAL ===== -->
+<div class="modal-backdrop" id="gvModalBackdrop" style="display:none;">
+  <div class="modal" style="max-width:640px;">
+    <div class="modal-header">
+      <h3 id="gvModalTitle"><i class="fa-solid fa-person-walking-arrow-right"></i> Register Guest Visit</h3>
+      <button class="modal-close" type="button" id="gvModalClose">&times;</button>
+    </div>
+    <div class="modal-body" style="padding:20px 24px;">
+      <form id="gvForm" novalidate autocomplete="off">
+        <input type="hidden" id="gvFormId">
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+          <!-- Visitor Info -->
+          <div class="form-group" style="grid-column:span 2;">
+            <label style="font-size:11px;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:.5px;">
+              VISITOR INFORMATION
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label for="gvVisitorName">Visitor Full Name <span style="color:#ef4444;">*</span></label>
+            <input type="text" id="gvVisitorName" name="visitor_name" placeholder="e.g. John Doe" maxlength="100" required>
+          </div>
+          <div class="form-group">
+            <label for="gvVisitorContact">Visitor Contact <span style="color:#ef4444;">*</span></label>
+            <input type="text" id="gvVisitorContact" name="visitor_contact" placeholder="Phone or email" maxlength="80" required>
+          </div>
+
+          <!-- Guest Info -->
+          <div class="form-group" style="grid-column:span 2;">
+            <label style="font-size:11px;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:.5px;margin-top:6px;">
+              GUEST BEING VISITED
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label for="gvGuestRoom">Guest Room Number <span style="color:#ef4444;">*</span></label>
+            <input type="text" id="gvGuestRoom" name="guest_room" placeholder="e.g. 204, Penthouse-A" maxlength="30" required>
+          </div>
+          <div class="form-group">
+            <label for="gvGuestName">Guest Name <span style="color:#ef4444;">*</span></label>
+            <input type="text" id="gvGuestName" name="guest_name" placeholder="Name of hotel guest" maxlength="100" required>
+          </div>
+
+          <div class="form-group">
+            <label for="gvGuestResponse">Guest Response</label>
+            <select id="gvGuestResponse" name="guest_response">
+              <option value="pending">⏳ Pending</option>
+              <option value="approved">✅ Approved</option>
+              <option value="denied">❌ Denied</option>
+            </select>
+          </div>
+
+          <!-- Visit Timing -->
+          <div class="form-group" style="grid-column:span 2;">
+            <label style="font-size:11px;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:.5px;margin-top:6px;">
+              VISIT TIMING
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label for="gvVisitTime">Visit / Check-In Time <span style="color:#ef4444;">*</span></label>
+            <input type="datetime-local" id="gvVisitTime" name="visit_time" required>
+          </div>
+          <div class="form-group">
+            <label for="gvLeaveTime">Leave / Check-Out Time</label>
+            <input type="datetime-local" id="gvLeaveTime" name="leave_time">
+          </div>
+
+          <!-- Visit Details -->
+          <div class="form-group" style="grid-column:span 2;">
+            <label style="font-size:11px;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:.5px;margin-top:6px;">
+              VISIT DETAILS
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label for="gvPurpose">Purpose of Visit</label>
+            <input type="text" id="gvPurpose" name="purpose" placeholder="e.g. Family, Business, Delivery" maxlength="120">
+          </div>
+          <div class="form-group">
+            <label for="gvVisitStatus">Visit Status</label>
+            <select id="gvVisitStatus" name="visit_status">
+              <option value="scheduled">🗓️ Scheduled</option>
+              <option value="checked_in">🟢 Checked In</option>
+              <option value="checked_out">🔵 Checked Out</option>
+              <option value="cancelled">🔴 Cancelled</option>
+            </select>
+          </div>
+
+          <div class="form-group" style="grid-column:span 2;">
+            <label for="gvNotes">Additional Notes</label>
+            <textarea id="gvNotes" name="notes" rows="2" placeholder="Any additional remarks about the visit..." maxlength="400"></textarea>
+          </div>
+        </div>
+
+        <div id="gvFormError" style="display:none;color:#ef4444;font-size:13px;margin-top:8px;padding:8px 12px;background:rgba(239,68,68,.1);border-radius:8px;"></div>
+      </form>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" type="button" id="gvModalCancel">Cancel</button>
+      <button class="btn btn-primary" type="button" id="gvModalSave">
+        <i class="fa-solid fa-floppy-disk"></i> Save Visit
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== VIEW VISIT DETAIL MODAL ===== -->
+<div class="modal-backdrop" id="gvDetailBackdrop" style="display:none;">
+  <div class="modal" style="max-width:580px;">
+    <div class="modal-header">
+      <h3><i class="fa-solid fa-id-card"></i> Visit Details</h3>
+      <button class="modal-close" type="button" id="gvDetailClose">&times;</button>
+    </div>
+    <div class="modal-body" id="gvDetailBody" style="padding:20px 24px;"></div>
+    <div class="modal-footer" style="display:flex;gap:10px;">
+      <button class="btn btn-secondary btn-sm" type="button" id="gvDetailEditBtn">
+        <i class="fa-solid fa-pen"></i> Edit
+      </button>
+      <div style="flex:1;"></div>
+      <button class="btn btn-primary btn-sm" type="button" id="gvDetailCloseBtn">Close</button>
+    </div>
+  </div>
+</div>
+
+<style>
+/* Guest Visits page local styles */
+.gv-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  background: var(--surface-alt, #f1f5f9);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s, box-shadow .15s;
+  user-select: none;
+}
+.gv-stat-chip:hover,
+.gv-stat-chip.active {
+  background: var(--primary-light, #ede9fe);
+  border-color: var(--primary, #6366f1);
+  color: var(--primary, #6366f1);
+}
+.gv-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .3px;
+  text-transform: uppercase;
+}
+.gv-badge-scheduled  { background:#fef3c7; color:#d97706; }
+.gv-badge-checked_in { background:#d1fae5; color:#059669; }
+.gv-badge-checked_out{ background:#dbeafe; color:#1d4ed8; }
+.gv-badge-cancelled  { background:#fee2e2; color:#dc2626; }
+.gv-badge-approved   { background:#d1fae5; color:#059669; }
+.gv-badge-denied     { background:#fee2e2; color:#dc2626; }
+.gv-badge-pending    { background:#fef3c7; color:#d97706; }
+.gv-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  font-size: 13.5px;
+}
+.gv-detail-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-light, #64748b);
+  text-transform: uppercase;
+  letter-spacing: .4px;
+  margin-bottom: 2px;
+}
+.gv-detail-value {
+  font-weight: 600;
+  color: var(--text, #0f172a);
+  word-break: break-word;
+}
+</style>

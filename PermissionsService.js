@@ -24,28 +24,32 @@ const ROLE_PERMISSIONS = {
     'items.view', 'items.create', 'items.edit', 'items.delete',
     'menu.view', 'menu.create', 'menu.edit', 'menu.delete', 'menu.approve',
     'users.view', 'users.create', 'users.edit', 'users.delete',
-    'settings.view', 'settings.edit'
+    'settings.view', 'settings.edit',
+    'guest_visits.view', 'guest_visits.create', 'guest_visits.edit', 'guest_visits.delete'
   ],
   manager: [
     'dashboard.view',
     'categories.view', 'categories.create', 'categories.edit', 'categories.delete',
     'meals.view', 'meals.create', 'meals.edit', 'meals.delete',
     'items.view', 'items.create', 'items.edit', 'items.delete',
-    'menu.view', 'menu.create', 'menu.edit', 'menu.delete'
+    'menu.view', 'menu.create', 'menu.edit', 'menu.delete',
+    'guest_visits.view', 'guest_visits.create', 'guest_visits.edit', 'guest_visits.delete'
   ],
   staff: [
     'dashboard.view',
     'categories.view',
     'meals.view',
     'items.view',
-    'menu.view', 'menu.create', 'menu.edit'
+    'menu.view', 'menu.create', 'menu.edit',
+    'guest_visits.view', 'guest_visits.create', 'guest_visits.edit'
   ],
   viewer: [
     'dashboard.view',
     'categories.view',
     'meals.view',
     'items.view',
-    'menu.view'
+    'menu.view',
+    'guest_visits.view'
   ]
 };
 

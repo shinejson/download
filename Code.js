@@ -100,7 +100,8 @@ function getPageTitle(page) {
     items: 'Items',
     menu: 'Menu (Conferences)',
     users: 'Users',
-    settings: 'Settings'
+    settings: 'Settings',
+    'guest-visits': 'Guest Visit Log'
   };
   return titles[page] || 'Dashboard';
 }

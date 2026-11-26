@@ -1,10 +1,11 @@
 <script>
 var Pages = window.Pages = window.Pages || {};
 var App = window.App = (function () {
-  const ROUTES = ['dashboard', 'categories', 'meals', 'items', 'menu', 'users', 'settings', 'search', 'meal'];
+  const ROUTES = ['dashboard', 'categories', 'meals', 'items', 'menu', 'users', 'settings', 'search', 'meal', 'guest-visits'];
   const TITLES = {
     dashboard: 'Dashboard', categories: 'Categories', meals: 'Meals', meal: 'Meals', items: 'Items',
-    menu: 'Menu (Conferences)', users: 'Users', settings: 'Settings', search: 'Search'
+    menu: 'Menu (Conferences)', users: 'Users', settings: 'Settings', search: 'Search',
+    'guest-visits': 'Guest Visit Log'
   };
 
   const AUTH_STORAGE_KEY = 'conference_records_user_auth';
@@ -784,7 +785,7 @@ var App = window.App = (function () {
     applyRolePermissions();
     startSessionTimer();
 
-    const pageKeys = ['dashboard', 'categories', 'meals', 'items', 'menu', 'users', 'settings', 'search'];
+    const pageKeys = ['dashboard', 'categories', 'meals', 'items', 'menu', 'users', 'settings', 'search', 'guest-visits'];
     pageKeys.forEach(k => {
       if (window.Pages && window.Pages[k] && typeof window.Pages[k].init === 'function') {
         try { window.Pages[k].init(); } catch (err) { console.error('Error initializing ' + k + ' page:', err); }

@@ -1,0 +1,616 @@
+<script>
+(function () {
+  'use strict';
+
+  /* =====================================================
+     Guest Visits Page Module
+     ===================================================== */
+  var esc = App.esc;
+  var toast = App.toast;
+
+  var state = {
+    all:         [],       // raw data from server
+    filtered:    [],       // after client-side filter
+    page:        1,
+    pageSize:    10,
+    search:      '',
+    statusFilter:'all',
+    responseFilter: 'all',
+    sortOrder:   'newest',
+    bulkSelected: [],
+    editingId:   null
+  };
+
+  /* ---- Badge helpers ---- */
+  function visitStatusBadge(s) {
+    var label = { scheduled:'Scheduled', checked_in:'Checked In', checked_out:'Checked Out', cancelled:'Cancelled' };
+    var v = String(s || 'scheduled').toLowerCase();
+    return '<span class="gv-badge gv-badge-' + v + '">' + esc(label[v] || v) + '</span>';
+  }
+  function guestResponseBadge(r) {
+    var label = { pending:'Pending', approved:'Approved', denied:'Denied' };
+    var v = String(r || 'pending').toLowerCase();
+    return '<span class="gv-badge gv-badge-' + v + '">' + esc(label[v] || v) + '</span>';
+  }
+
+  /* ---- Date formatting ---- */
+  function fmtDateTime(dt) {
+    if (!dt) return '—';
+    try {
+      var d = new Date(String(dt).replace('T', ' '));
+      if (isNaN(d.getTime())) return String(dt);
+      return d.toLocaleString(undefined, { year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
+    } catch (e) { return String(dt); }
+  }
+
+  /* =====================================================
+     DATA LOAD
+     ===================================================== */
+  function loadAll() {
+    var wrap = document.getElementById('gvTableWrap');
+    if (wrap) wrap.innerHTML = '<div class="loading"><div class="spinner"></div>Loading guest visits...</div>';
+
+    google.script.run
+      .withSuccessHandler(function (rows) {
+        state.all = Array.isArray(rows) ? rows : [];
+        applyFilters();
+        loadSummary();
+      })
+      .withFailureHandler(function (err) {
+        if (wrap) wrap.innerHTML = '<div class="empty-state"><i class="fa-solid fa-triangle-exclamation"></i> Failed to load visits. ' + esc(err && err.message ? err.message : '') + '</div>';
+      })
+      .getGuestVisits();
+  }
+
+  function loadSummary() {
+    google.script.run
+      .withSuccessHandler(function (s) {
+        if (!s) return;
+        setText('gvStatTotal',     s.total     || 0);
+        setText('gvStatScheduled', s.scheduled || 0);
+        setText('gvStatIn',        s.checkedIn  || 0);
+        setText('gvStatOut',       s.checkedOut || 0);
+        setText('gvStatCancelled', s.cancelled  || 0);
+      })
+      .withFailureHandler(function () {})
+      .getGuestVisitsSummary();
+  }
+
+  function setText(id, v) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = v;
+  }
+
+  /* =====================================================
+     FILTERING & SORTING
+     ===================================================== */
+  function applyFilters() {
+    var q   = state.search.toLowerCase();
+    var sf  = state.statusFilter;
+    var rf  = state.responseFilter;
+    var so  = state.sortOrder;
+
+    var filtered = state.all.filter(function (r) {
+      var matchSearch = !q ||
+        String(r.visitor_name    || '').toLowerCase().includes(q) ||
+        String(r.visitor_contact || '').toLowerCase().includes(q) ||
+        String(r.guest_name      || '').toLowerCase().includes(q) ||
+        String(r.guest_room      || '').toLowerCase().includes(q) ||
+        String(r.purpose         || '').toLowerCase().includes(q) ||
+        String(r.vid             || '').toLowerCase().includes(q);
+
+      var matchStatus   = sf === 'all' || String(r.visit_status    || '').toLowerCase() === sf;
+      var matchResponse = rf === 'all' || String(r.guest_response  || '').toLowerCase() === rf;
+      return matchSearch && matchStatus && matchResponse;
+    });
+
+    filtered.sort(function (a, b) {
+      switch (so) {
+        case 'oldest':
+          return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+        case 'visitor_asc':
+          return String(a.visitor_name || '').localeCompare(String(b.visitor_name || ''));
+        case 'room_asc':
+          return String(a.guest_room || '').localeCompare(String(b.guest_room || ''));
+        case 'visit_time':
+          return String(a.visit_time || '').localeCompare(String(b.visit_time || ''));
+        default: // newest
+          return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+      }
+    });
+
+    state.filtered = filtered;
+    state.page = 1;
+    state.bulkSelected = [];
+    renderTable();
+  }
+
+  /* =====================================================
+     TABLE RENDERING
+     ===================================================== */
+  function renderTable() {
+    App.renderPaginatedTable({
+      container:  document.getElementById('gvTableWrap'),
+      headers: [
+        { html: '<input type="checkbox" id="gvSelectAll" title="Select all">' },
+        'Visit ID', 'Visitor Name', 'Contact', 'Guest Room', 'Guest Name',
+        'Guest Response', 'Visit Time', 'Leave Time', 'Visit Status', 'Actions'
+      ],
+      rows:       state.filtered,
+      rowRenderer: renderRow,
+      emptyMsg:   'No guest visit records found.',
+      page:       state.page,
+      pageSize:   state.pageSize,
+      onPageChange: function (p) { state.page = p; renderTable(); },
+      onPageSizeChange: function (s) { state.pageSize = s; state.page = 1; renderTable(); }
+    });
+
+    // Bind select-all checkbox
+    var sa = document.getElementById('gvSelectAll');
+    if (sa) {
+      sa.onchange = function () {
+        var pageIds = getPageIds();
+        if (this.checked) {
+          pageIds.forEach(function (id) {
+            if (!state.bulkSelected.includes(id)) state.bulkSelected.push(id);
+          });
+        } else {
+          state.bulkSelected = state.bulkSelected.filter(function (id) { return !pageIds.includes(id); });
+        }
+        renderBulkBar();
+        document.querySelectorAll('.gv-row-cb').forEach(function (cb) {
+          cb.checked = sa.checked;
+        });
+      };
+    }
+
+    // Row checkboxes
+    document.querySelectorAll('.gv-row-cb').forEach(function (cb) {
+      var id = cb.dataset.id;
+      cb.checked = state.bulkSelected.includes(id);
+      cb.onchange = function () {
+        if (this.checked) {
+          if (!state.bulkSelected.includes(id)) state.bulkSelected.push(id);
+        } else {
+          state.bulkSelected = state.bulkSelected.filter(function (x) { return x !== id; });
+        }
+        renderBulkBar();
+      };
+    });
+
+    // Action buttons
+    document.querySelectorAll('[data-gv-view]').forEach(function (btn) {
+      btn.onclick = function () { openDetailModal(btn.dataset.gvView); };
+    });
+    document.querySelectorAll('[data-gv-edit]').forEach(function (btn) {
+      btn.onclick = function () { openEditModal(btn.dataset.gvEdit); };
+    });
+    document.querySelectorAll('[data-gv-delete]').forEach(function (btn) {
+      btn.onclick = function () { doDelete(btn.dataset.gvDelete); };
+    });
+    document.querySelectorAll('[data-gv-checkin]').forEach(function (btn) {
+      btn.onclick = function () { quickStatus(btn.dataset.gvCheckin, 'checked_in'); };
+    });
+    document.querySelectorAll('[data-gv-checkout]').forEach(function (btn) {
+      btn.onclick = function () { quickStatus(btn.dataset.gvCheckout, 'checked_out'); };
+    });
+
+    renderBulkBar();
+  }
+
+  function getPageIds() {
+    return Array.from(document.querySelectorAll('.gv-row-cb')).map(function (cb) { return cb.dataset.id; });
+  }
+
+  function renderRow(r) {
+    var id = esc(r.vid || '');
+    return '<tr>' +
+      '<td><input type="checkbox" class="gv-row-cb" data-id="' + id + '"></td>' +
+      '<td><code style="font-size:11px;">' + id + '</code></td>' +
+      '<td><strong>' + esc(r.visitor_name || '—') + '</strong></td>' +
+      '<td>' + esc(r.visitor_contact || '—') + '</td>' +
+      '<td><span style="font-weight:700;color:var(--primary);">' + esc(r.guest_room || '—') + '</span></td>' +
+      '<td>' + esc(r.guest_name || '—') + '</td>' +
+      '<td>' + guestResponseBadge(r.guest_response) + '</td>' +
+      '<td style="white-space:nowrap;font-size:12px;">' + esc(fmtDateTime(r.visit_time)) + '</td>' +
+      '<td style="white-space:nowrap;font-size:12px;">' + (r.leave_time ? esc(fmtDateTime(r.leave_time)) : '<span style="color:#94a3b8;">—</span>') + '</td>' +
+      '<td>' + visitStatusBadge(r.visit_status) + '</td>' +
+      '<td>' +
+        '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+          actionBtn('fa-eye', 'View', 'data-gv-view="' + id + '"', 'var(--text-light)') +
+          (App.can('guest_visits.edit') ?
+            actionBtn('fa-pen', 'Edit', 'data-gv-edit="' + id + '"', 'var(--primary)') +
+            (String(r.visit_status || '').toLowerCase() === 'scheduled' ?
+              actionBtn('fa-door-open', 'Check In', 'data-gv-checkin="' + id + '"', '#10b981') : '') +
+            (String(r.visit_status || '').toLowerCase() === 'checked_in' ?
+              actionBtn('fa-door-closed', 'Check Out', 'data-gv-checkout="' + id + '"', '#3b82f6') : '')
+            : '') +
+          (App.can('guest_visits.delete') ?
+            actionBtn('fa-trash', 'Delete', 'data-gv-delete="' + id + '"', '#ef4444') : '') +
+        '</div>' +
+      '</td>' +
+    '</tr>';
+  }
+
+  function actionBtn(icon, title, attrs, color) {
+    return '<button type="button" class="btn btn-secondary btn-sm" ' + attrs +
+      ' title="' + esc(title) + '" style="padding:4px 8px;color:' + color + ';">' +
+      '<i class="fa-solid fa-' + icon + '"></i></button>';
+  }
+
+  /* =====================================================
+     BULK BAR
+     ===================================================== */
+  function renderBulkBar() {
+    var bar = document.getElementById('gvBulkBar');
+    if (!bar) return;
+    if (state.bulkSelected.length === 0) {
+      bar.style.display = 'none';
+      bar.innerHTML = '';
+      return;
+    }
+    bar.style.display = 'flex';
+    bar.innerHTML =
+      '<span>' + state.bulkSelected.length + ' selected</span>' +
+      (App.can('guest_visits.delete') ?
+        '<button type="button" class="btn btn-danger btn-sm" id="gvBulkDeleteBtn"><i class="fa-solid fa-trash"></i> Delete Selected</button>'
+        : '') +
+      '<button type="button" class="btn btn-secondary btn-sm" id="gvBulkClearBtn"><i class="fa-solid fa-xmark"></i> Clear</button>';
+
+    var bd = document.getElementById('gvBulkDeleteBtn');
+    if (bd) bd.onclick = function () { doBulkDelete(); };
+    var bc = document.getElementById('gvBulkClearBtn');
+    if (bc) bc.onclick = function () { state.bulkSelected = []; renderTable(); };
+  }
+
+  /* =====================================================
+     QUICK ACTIONS
+     ===================================================== */
+  function quickStatus(id, status) {
+    google.script.run
+      .withSuccessHandler(function () {
+        toast('Visit status updated.');
+        loadAll();
+      })
+      .withFailureHandler(function (err) {
+        toast('Error: ' + (err && err.message ? err.message : 'Update failed.'), 'error');
+      })
+      .updateVisitStatus(id, status);
+  }
+
+  /* =====================================================
+     DELETE
+     ===================================================== */
+  async function doDelete(id) {
+    if (!(await App.confirmModal('Delete this visit record? This cannot be undone.', 'Delete Visit'))) return;
+    google.script.run
+      .withSuccessHandler(function () {
+        toast('Visit deleted.');
+        loadAll();
+      })
+      .withFailureHandler(function (err) {
+        toast('Delete failed: ' + (err && err.message ? err.message : ''), 'error');
+      })
+      .deleteGuestVisit(id);
+  }
+
+  async function doBulkDelete() {
+    var n = state.bulkSelected.length;
+    if (!n) return;
+    if (!(await App.confirmModal('Delete ' + n + ' selected visit record(s)? This cannot be undone.', 'Bulk Delete'))) return;
+    var ids = state.bulkSelected.slice();
+    google.script.run
+      .withSuccessHandler(function (res) {
+        toast('Deleted ' + (res && res.count ? res.count : n) + ' record(s).');
+        state.bulkSelected = [];
+        loadAll();
+      })
+      .withFailureHandler(function (err) {
+        toast('Bulk delete failed: ' + (err && err.message ? err.message : ''), 'error');
+      })
+      .deleteGuestVisitsBulk(ids);
+  }
+
+  /* =====================================================
+     ADD / EDIT MODAL
+     ===================================================== */
+  function openAddModal() {
+    state.editingId = null;
+    setModalTitle('Register Guest Visit');
+    clearForm();
+    // Default visit time to now
+    var now = new Date();
+    var padded = now.getFullYear() + '-' +
+      String(now.getMonth() + 1).padStart(2, '0') + '-' +
+      String(now.getDate()).padStart(2, '0') + 'T' +
+      String(now.getHours()).padStart(2, '0') + ':' +
+      String(now.getMinutes()).padStart(2, '0');
+    var vt = document.getElementById('gvVisitTime');
+    if (vt) vt.value = padded;
+    showModal('gvModalBackdrop');
+  }
+
+  function openEditModal(id) {
+    var r = state.all.find(function (x) { return x.vid === id; });
+    if (!r) { toast('Record not found.', 'error'); return; }
+    state.editingId = id;
+    setModalTitle('Edit Guest Visit');
+    setVal('gvFormId',          r.vid             || '');
+    setVal('gvVisitorName',     r.visitor_name    || '');
+    setVal('gvVisitorContact',  r.visitor_contact || '');
+    setVal('gvGuestRoom',       r.guest_room      || '');
+    setVal('gvGuestName',       r.guest_name      || '');
+    setVal('gvGuestResponse',   r.guest_response  || 'pending');
+    setVal('gvVisitTime',       toDatetimeLocal(r.visit_time));
+    setVal('gvLeaveTime',       toDatetimeLocal(r.leave_time));
+    setVal('gvPurpose',         r.purpose         || '');
+    setVal('gvNotes',           r.notes           || '');
+    setVal('gvVisitStatus',     r.visit_status    || 'scheduled');
+    hideFormError();
+    showModal('gvModalBackdrop');
+  }
+
+  function toDatetimeLocal(dt) {
+    if (!dt) return '';
+    // Server format: "yyyy-MM-dd HH:mm:ss" or ISO
+    var s = String(dt).replace(' ', 'T');
+    if (s.length > 16) s = s.substring(0, 16);
+    return s;
+  }
+
+  function clearForm() {
+    var form = document.getElementById('gvForm');
+    if (form) form.reset();
+    setVal('gvFormId', '');
+    hideFormError();
+  }
+
+  function setModalTitle(t) {
+    var el = document.getElementById('gvModalTitle');
+    if (el) el.innerHTML = '<i class="fa-solid fa-person-walking-arrow-right"></i> ' + esc(t);
+  }
+
+  function saveVisit() {
+    var saveBtn = document.getElementById('gvModalSave');
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...'; }
+    hideFormError();
+
+    var data = {
+      visitor_name:    getVal('gvVisitorName'),
+      visitor_contact: getVal('gvVisitorContact'),
+      guest_room:      getVal('gvGuestRoom'),
+      guest_name:      getVal('gvGuestName'),
+      guest_response:  getVal('gvGuestResponse'),
+      visit_time:      getVal('gvVisitTime').replace('T', ' '),
+      leave_time:      getVal('gvLeaveTime').replace('T', ' '),
+      purpose:         getVal('gvPurpose'),
+      notes:           getVal('gvNotes'),
+      visit_status:    getVal('gvVisitStatus')
+    };
+
+    // Client-side validation
+    if (!data.visitor_name)    { showFormError('Visitor name is required.');          resetSaveBtn(); return; }
+    if (!data.visitor_contact) { showFormError('Visitor contact is required.');        resetSaveBtn(); return; }
+    if (!data.guest_room)      { showFormError('Guest room number is required.');      resetSaveBtn(); return; }
+    if (!data.guest_name)      { showFormError('Guest name is required.');             resetSaveBtn(); return; }
+    if (!data.visit_time)      { showFormError('Visit / check-in time is required.');  resetSaveBtn(); return; }
+
+    function onDone() {
+      toast(state.editingId ? 'Visit updated.' : 'Visit registered.');
+      hideModal('gvModalBackdrop');
+      loadAll();
+    }
+    function onFail(err) {
+      showFormError(err && err.message ? err.message : 'Save failed.');
+      resetSaveBtn();
+    }
+
+    if (state.editingId) {
+      google.script.run
+        .withSuccessHandler(onDone)
+        .withFailureHandler(onFail)
+        .updateGuestVisit(state.editingId, data);
+    } else {
+      google.script.run
+        .withSuccessHandler(onDone)
+        .withFailureHandler(onFail)
+        .createGuestVisit(data);
+    }
+  }
+
+  function resetSaveBtn() {
+    var btn = document.getElementById('gvModalSave');
+    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Visit'; }
+  }
+
+  function showFormError(msg) {
+    var el = document.getElementById('gvFormError');
+    if (el) { el.textContent = msg; el.style.display = 'block'; }
+  }
+  function hideFormError() {
+    var el = document.getElementById('gvFormError');
+    if (el) { el.textContent = ''; el.style.display = 'none'; }
+  }
+
+  /* =====================================================
+     DETAIL VIEW MODAL
+     ===================================================== */
+  function openDetailModal(id) {
+    var r = state.all.find(function (x) { return x.vid === id; });
+    if (!r) { toast('Record not found.', 'error'); return; }
+    var body = document.getElementById('gvDetailBody');
+    if (!body) return;
+    body.innerHTML =
+      '<div style="margin-bottom:14px;">' +
+        '<div style="font-size:12px;color:var(--text-light);">Visit ID</div>' +
+        '<code style="font-size:11px;">' + esc(r.vid || '—') + '</code>' +
+      '</div>' +
+      '<div class="gv-detail-grid">' +
+        detailPair('Visitor Name',    r.visitor_name    || '—') +
+        detailPair('Visitor Contact', r.visitor_contact || '—') +
+        detailPair('Guest Room',      r.guest_room      || '—') +
+        detailPair('Guest Name',      r.guest_name      || '—') +
+        '<div>' +
+          '<div class="gv-detail-label">Guest Response</div>' +
+          '<div class="gv-detail-value">' + guestResponseBadge(r.guest_response) + '</div>' +
+        '</div>' +
+        '<div>' +
+          '<div class="gv-detail-label">Visit Status</div>' +
+          '<div class="gv-detail-value">' + visitStatusBadge(r.visit_status) + '</div>' +
+        '</div>' +
+        detailPair('Visit / Check-In Time', fmtDateTime(r.visit_time)) +
+        detailPair('Leave / Check-Out Time', r.leave_time ? fmtDateTime(r.leave_time) : '—') +
+        detailPair('Purpose', r.purpose || '—') +
+        detailPair('Recorded By', r.recorded_by || '—') +
+        '<div style="grid-column:span 2;">' +
+          '<div class="gv-detail-label">Notes</div>' +
+          '<div class="gv-detail-value" style="white-space:pre-wrap;">' + esc(r.notes || '—') + '</div>' +
+        '</div>' +
+        '<div style="grid-column:span 2;">' +
+          '<div class="gv-detail-label">Created At</div>' +
+          '<div class="gv-detail-value">' + esc(fmtDateTime(r.created_at)) + '</div>' +
+        '</div>' +
+      '</div>';
+
+    var editBtn = document.getElementById('gvDetailEditBtn');
+    if (editBtn) {
+      editBtn.style.display = App.can('guest_visits.edit') ? '' : 'none';
+      editBtn.onclick = function () {
+        hideModal('gvDetailBackdrop');
+        openEditModal(id);
+      };
+    }
+    showModal('gvDetailBackdrop');
+  }
+
+  function detailPair(label, value) {
+    return '<div><div class="gv-detail-label">' + esc(label) + '</div><div class="gv-detail-value">' + esc(value) + '</div></div>';
+  }
+
+  /* =====================================================
+     MODAL HELPERS
+     ===================================================== */
+  function showModal(id) {
+    var el = document.getElementById(id);
+    if (el) { el.style.display = 'flex'; el.classList.add('show'); }
+  }
+  function hideModal(id) {
+    var el = document.getElementById(id);
+    if (el) { el.style.display = 'none'; el.classList.remove('show'); }
+  }
+
+  /* =====================================================
+     FORM HELPERS
+     ===================================================== */
+  function getVal(id) {
+    var el = document.getElementById(id);
+    return el ? String(el.value || '').trim() : '';
+  }
+  function setVal(id, v) {
+    var el = document.getElementById(id);
+    if (el) el.value = v;
+  }
+
+  /* =====================================================
+     BIND UI EVENTS
+     ===================================================== */
+  function bindEvents() {
+    // Add button
+    var addBtn = document.getElementById('gvAddBtn');
+    if (addBtn) addBtn.onclick = openAddModal;
+
+    // Modal close / cancel
+    ['gvModalClose', 'gvModalCancel'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.onclick = function () { hideModal('gvModalBackdrop'); };
+    });
+    ['gvDetailClose', 'gvDetailCloseBtn'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.onclick = function () { hideModal('gvDetailBackdrop'); };
+    });
+
+    // Click outside modal to close
+    ['gvModalBackdrop', 'gvDetailBackdrop'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.onclick = function (e) { if (e.target === el) hideModal(id); };
+    });
+
+    // Save button
+    var saveBtn = document.getElementById('gvModalSave');
+    if (saveBtn) saveBtn.onclick = saveVisit;
+
+    // Search
+    var searchInput = document.getElementById('gvSearchInput');
+    var clearBtn    = document.getElementById('gvSearchClearBtn');
+    if (searchInput) {
+      searchInput.oninput = function () {
+        state.search = this.value;
+        if (clearBtn) clearBtn.style.display = this.value ? '' : 'none';
+        applyFilters();
+      };
+    }
+    if (clearBtn) {
+      clearBtn.onclick = function () {
+        if (searchInput) { searchInput.value = ''; state.search = ''; }
+        this.style.display = 'none';
+        applyFilters();
+      };
+    }
+
+    // Filters
+    var responseFilter = document.getElementById('gvResponseFilter');
+    if (responseFilter) responseFilter.onchange = function () { state.responseFilter = this.value; applyFilters(); };
+
+    var statusFilter = document.getElementById('gvStatusFilter');
+    if (statusFilter) statusFilter.onchange = function () { state.statusFilter = this.value; applyFilters(); };
+
+    var sortOrder = document.getElementById('gvSortOrder');
+    if (sortOrder) sortOrder.onchange = function () { state.sortOrder = this.value; applyFilters(); };
+
+    // Reset filters
+    var resetBtn = document.getElementById('gvResetFiltersBtn');
+    if (resetBtn) resetBtn.onclick = function () {
+      state.search = ''; state.statusFilter = 'all'; state.responseFilter = 'all'; state.sortOrder = 'newest';
+      if (searchInput) searchInput.value = '';
+      if (clearBtn) clearBtn.style.display = 'none';
+      if (responseFilter) responseFilter.value = 'all';
+      if (statusFilter) statusFilter.value = 'all';
+      if (sortOrder) sortOrder.value = 'newest';
+      applyFilters();
+    };
+
+    // Stat chips — click to filter by status
+    document.querySelectorAll('.gv-stat-chip[data-filter-status]').forEach(function (chip) {
+      chip.onclick = function () {
+        var val = chip.dataset.filterStatus;
+        state.statusFilter = val;
+        if (statusFilter) statusFilter.value = val;
+        document.querySelectorAll('.gv-stat-chip').forEach(function (c) { c.classList.remove('active'); });
+        chip.classList.add('active');
+        applyFilters();
+      };
+    });
+
+    // Add permission guard
+    if (!App.can('guest_visits.create')) {
+      var addBtnEl = document.getElementById('gvAddBtn');
+      if (addBtnEl) addBtnEl.style.display = 'none';
+    }
+  }
+
+  /* =====================================================
+     PAGE LIFECYCLE
+     ===================================================== */
+  window.Pages = window.Pages || {};
+  window.Pages['guest-visits'] = {
+    init: function () {
+      bindEvents();
+      loadAll();
+    },
+    onShow: function () {
+      loadAll();
+    }
+  };
+
+})();
+</script>

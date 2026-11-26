@@ -110,6 +110,9 @@
         <a href="#settings" data-page="settings" data-tooltip="Settings" class="nav-link">
           <span class="icon"><i class="fa-solid fa-sliders"></i></span><span>Settings</span>
         </a>
+        <a href="#guest-visits" data-page="guest-visits" data-tooltip="Guest Visits" class="nav-link">
+          <span class="icon"><i class="fa-solid fa-person-walking-arrow-right"></i></span><span>Guest Visits</span>
+        </a>
       </nav>
       <div class="sidebar-footer">
         <span class="sidebar-footer-text" id="sidebarFooterText">© 2025 Conference Records</span>
@@ -226,6 +229,7 @@
         <div id="page-users" class="page"><?!= include('users'); ?></div>
         <div id="page-settings" class="page"><?!= include('settings'); ?></div>
         <div id="page-search" class="page"><?!= include('search'); ?></div>
+        <div id="page-guest-visits" class="page"><?!= include('guest-visits'); ?></div>
       </main>
     </div>
   </div><!-- /#appShell -->
@@ -241,6 +245,7 @@
   <?!= include('settings.js'); ?>
   <?!= include('users.js'); ?>
   <?!= include('search.js'); ?>
+  <?!= include('guest-visits.js'); ?>
 
   <script>
     (function () {
