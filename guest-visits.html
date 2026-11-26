@@ -103,9 +103,9 @@
       <form id="gvForm" novalidate autocomplete="off">
         <input type="hidden" id="gvFormId">
 
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+        <div class="gv-form-grid">
           <!-- Visitor Info -->
-          <div class="form-group" style="grid-column:span 2;">
+          <div class="form-group gv-span-2">
             <label style="font-size:11px;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:.5px;">
               VISITOR INFORMATION
             </label>
@@ -121,7 +121,7 @@
           </div>
 
           <!-- Guest Info -->
-          <div class="form-group" style="grid-column:span 2;">
+          <div class="form-group gv-span-2">
             <label style="font-size:11px;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:.5px;margin-top:6px;">
               GUEST BEING VISITED
             </label>
@@ -146,7 +146,7 @@
           </div>
 
           <!-- Visit Timing -->
-          <div class="form-group" style="grid-column:span 2;">
+          <div class="form-group gv-span-2">
             <label style="font-size:11px;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:.5px;margin-top:6px;">
               VISIT TIMING
             </label>
@@ -157,12 +157,18 @@
             <input type="datetime-local" id="gvVisitTime" name="visit_time" required>
           </div>
           <div class="form-group">
-            <label for="gvLeaveTime">Leave / Check-Out Time</label>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <label for="gvLeaveTime" style="margin-bottom:0;">Leave / Check-Out Time</label>
+              <span style="display:flex;gap:8px;">
+                <button type="button" id="gvSetLeaveNowBtn" class="link-btn" style="font-size:11px;">Now</button>
+                <button type="button" id="gvClearLeaveBtn" class="link-btn" style="font-size:11px;color:#64748b;">Clear</button>
+              </span>
+            </div>
             <input type="datetime-local" id="gvLeaveTime" name="leave_time">
           </div>
 
           <!-- Visit Details -->
-          <div class="form-group" style="grid-column:span 2;">
+          <div class="form-group gv-span-2">
             <label style="font-size:11px;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:.5px;margin-top:6px;">
               VISIT DETAILS
             </label>
@@ -182,7 +188,7 @@
             </select>
           </div>
 
-          <div class="form-group" style="grid-column:span 2;">
+          <div class="form-group gv-span-2">
             <label for="gvNotes">Additional Notes</label>
             <textarea id="gvNotes" name="notes" rows="2" placeholder="Any additional remarks about the visit..." maxlength="400"></textarea>
           </div>
@@ -248,6 +254,17 @@
   font-weight: 700;
   letter-spacing: .3px;
   text-transform: uppercase;
+  white-space: nowrap;
+}
+.gv-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.gv-span-2 { grid-column: span 2; }
+@media (max-width: 560px) {
+  .gv-form-grid, .gv-detail-grid { grid-template-columns: 1fr; }
+  .gv-span-2 { grid-column: span 1; }
 }
 .gv-badge-scheduled  { background:#fef3c7; color:#d97706; }
 .gv-badge-checked_in { background:#d1fae5; color:#059669; }

@@ -197,6 +197,7 @@ var App = window.App = (function () {
       google.script.run
         .withSuccessHandler((res) => {
           if (res && res.ok && res.user) {
+            if (res.sid && !res.user.sid) res.user.sid = res.sid;
             saveStoredAuth(res.user, remember);
             currentUser = res.user;
             userPermissions = Array.isArray(res.user.permissions) ? res.user.permissions : [];
@@ -883,7 +884,7 @@ var App = window.App = (function () {
     const sid = (auth && auth.user && auth.user.sid) || '';
     clearStoredAuth();
     window.clearInterval(window.__appSessionTimer__);
-    if (sid && window.google && google.script && google.script.run) {
+    if (window.google && google.script && google.script.run) {
       try { google.script.run.logoutUser(sid); } catch (e) {}
     }
     showLoginScreen('You have been logged out successfully.');
@@ -1111,11 +1112,17 @@ var App = window.App = (function () {
       `;
       document.body.appendChild(backdrop);
 
-      function close() { backdrop.remove(); resolve(false); }
-      backdrop.querySelector('.modal-close').onclick = close;
-      backdrop.querySelector('[data-cancel]').onclick = close;
-      backdrop.querySelector('[data-confirm]').onclick = () => { close(); resolve(true); };
-      backdrop.onclick = (e) => { if (e.target === backdrop) close(); };
+      let settled = false;
+      function close(result) {
+        if (settled) return;
+        settled = true;
+        backdrop.remove();
+        resolve(!!result);
+      }
+      backdrop.querySelector('.modal-close').onclick = () => close(false);
+      backdrop.querySelector('[data-cancel]').onclick = () => close(false);
+      backdrop.querySelector('[data-confirm]').onclick = () => close(true);
+      backdrop.onclick = (e) => { if (e.target === backdrop) close(false); };
     });
   }
 
@@ -1264,7 +1271,7 @@ var App = window.App = (function () {
   }
 
   return {
-    init, navigate, toast, esc, fmtDate, openModal, confirmDelete, renderTable, renderPaginatedTable,
+    init, navigate, toast, esc, fmtDate, openModal, confirmDelete, confirmModal, renderTable, renderPaginatedTable,
     isStrongPassword,
     logout, openChangePasswordModal, showAccountDetailsModal, setTopbarUser, loadCurrentUser, loadBrandSettings, applyBrandSettings,
     getBrandSettings: () => currentBrandSettings,

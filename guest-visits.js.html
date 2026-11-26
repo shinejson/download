@@ -9,38 +9,95 @@
   var toast = App.toast;
 
   var state = {
-    all:         [],       // raw data from server
-    filtered:    [],       // after client-side filter
-    page:        1,
-    pageSize:    10,
-    search:      '',
-    statusFilter:'all',
+    all:            [],       // raw data from server
+    filtered:       [],       // after client-side filter
+    page:           1,
+    pageSize:       10,
+    search:         '',
+    statusFilter:   'all',
     responseFilter: 'all',
-    sortOrder:   'newest',
-    bulkSelected: [],
-    editingId:   null
+    sortOrder:      'newest',
+    bulkSelected:   [],
+    editingId:      null,
+    isSaving:       false
   };
+
+  var eventsBound = false;
+
+  function getSid() {
+    try {
+      var auth = (typeof App !== 'undefined' && typeof App.getStoredAuth === 'function') ? App.getStoredAuth() : null;
+      return (auth && auth.user && auth.user.sid) || '';
+    } catch (e) { return ''; }
+  }
 
   /* ---- Badge helpers ---- */
   function visitStatusBadge(s) {
     var label = { scheduled:'Scheduled', checked_in:'Checked In', checked_out:'Checked Out', cancelled:'Cancelled' };
-    var v = String(s || 'scheduled').toLowerCase();
-    return '<span class="gv-badge gv-badge-' + v + '">' + esc(label[v] || v) + '</span>';
+    var v = String(s || 'scheduled').trim().toLowerCase().replace(/\s+/g, '_');
+    return '<span class="gv-badge gv-badge-' + esc(v) + '">' + esc(label[v] || v) + '</span>';
   }
   function guestResponseBadge(r) {
     var label = { pending:'Pending', approved:'Approved', denied:'Denied' };
-    var v = String(r || 'pending').toLowerCase();
-    return '<span class="gv-badge gv-badge-' + v + '">' + esc(label[v] || v) + '</span>';
+    var v = String(r || 'pending').trim().toLowerCase();
+    return '<span class="gv-badge gv-badge-' + esc(v) + '">' + esc(label[v] || v) + '</span>';
   }
 
-  /* ---- Date formatting ---- */
+  /* ---- Date/Time parsing & formatting (timezone-safe local parsing) ---- */
+  function parseLocalDateTime(dt) {
+    if (!dt) return null;
+    if (dt instanceof Date) return isNaN(dt.getTime()) ? null : dt;
+    var s = String(dt).trim();
+    if (!s) return null;
+
+    // Match YYYY-MM-DD or YYYY-MM-DD HH:mm(:ss) or YYYY-MM-DDTHH:mm(:ss) without timezone suffix
+    var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
+    if (m) {
+      var y = parseInt(m[1], 10);
+      var mo = parseInt(m[2], 10) - 1;
+      var d = parseInt(m[3], 10);
+      var h = m[4] !== undefined ? parseInt(m[4], 10) : 0;
+      var mi = m[5] !== undefined ? parseInt(m[5], 10) : 0;
+      var se = m[6] !== undefined ? parseInt(m[6], 10) : 0;
+      var local = new Date(y, mo, d, h, mi, se);
+      return isNaN(local.getTime()) ? null : local;
+    }
+
+    var fb = new Date(s);
+    return isNaN(fb.getTime()) ? null : fb;
+  }
+
   function fmtDateTime(dt) {
     if (!dt) return '—';
+    var d = parseLocalDateTime(dt);
+    if (!d) return String(dt);
     try {
-      var d = new Date(String(dt).replace('T', ' '));
-      if (isNaN(d.getTime())) return String(dt);
       return d.toLocaleString(undefined, { year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
     } catch (e) { return String(dt); }
+  }
+
+  function toDatetimeLocal(dt) {
+    if (!dt) return '';
+    var d = parseLocalDateTime(dt);
+    if (!d) return '';
+    return d.getFullYear() + '-' +
+      String(d.getMonth() + 1).padStart(2, '0') + '-' +
+      String(d.getDate()).padStart(2, '0') + 'T' +
+      String(d.getHours()).padStart(2, '0') + ':' +
+      String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function nowDatetimeLocal() {
+    return toDatetimeLocal(new Date());
+  }
+
+  function localNowStr() {
+    return nowDatetimeLocal().replace('T', ' ');
+  }
+
+  function localNowSecStr() {
+    var d = new Date();
+    return localNowStr() + ':' + String(d.getSeconds()).padStart(2, '0');
   }
 
   /* =====================================================
@@ -50,6 +107,7 @@
     var wrap = document.getElementById('gvTableWrap');
     if (wrap) wrap.innerHTML = '<div class="loading"><div class="spinner"></div>Loading guest visits...</div>';
 
+    var sid = getSid();
     google.script.run
       .withSuccessHandler(function (rows) {
         state.all = Array.isArray(rows) ? rows : [];
@@ -59,7 +117,7 @@
       .withFailureHandler(function (err) {
         if (wrap) wrap.innerHTML = '<div class="empty-state"><i class="fa-solid fa-triangle-exclamation"></i> Failed to load visits. ' + esc(err && err.message ? err.message : '') + '</div>';
       })
-      .getGuestVisits();
+      .getGuestVisits(sid);
   }
 
   function loadSummary() {
@@ -73,12 +131,19 @@
         setText('gvStatCancelled', s.cancelled  || 0);
       })
       .withFailureHandler(function () {})
-      .getGuestVisitsSummary();
+      .getGuestVisitsSummary(getSid());
   }
 
   function setText(id, v) {
     var el = document.getElementById(id);
     if (el) el.textContent = v;
+  }
+
+  function updatePermissionControls() {
+    var addBtnEl = document.getElementById('gvAddBtn');
+    if (addBtnEl) {
+      addBtnEl.style.display = App.can('guest_visits.create') ? '' : 'none';
+    }
   }
 
   /* =====================================================
@@ -99,8 +164,10 @@
         String(r.purpose         || '').toLowerCase().includes(q) ||
         String(r.vid             || '').toLowerCase().includes(q);
 
-      var matchStatus   = sf === 'all' || String(r.visit_status    || '').toLowerCase() === sf;
-      var matchResponse = rf === 'all' || String(r.guest_response  || '').toLowerCase() === rf;
+      var rStatus = String(r.visit_status || '').trim().toLowerCase().replace(/\s+/g, '_');
+      var rResp   = String(r.guest_response || '').trim().toLowerCase();
+      var matchStatus   = sf === 'all' || rStatus === sf;
+      var matchResponse = rf === 'all' || rResp === rf;
       return matchSearch && matchStatus && matchResponse;
     });
 
@@ -111,7 +178,7 @@
         case 'visitor_asc':
           return String(a.visitor_name || '').localeCompare(String(b.visitor_name || ''));
         case 'room_asc':
-          return String(a.guest_room || '').localeCompare(String(b.guest_room || ''));
+          return String(a.guest_room || '').localeCompare(String(b.guest_room || ''), undefined, { numeric: true });
         case 'visit_time':
           return String(a.visit_time || '').localeCompare(String(b.visit_time || ''));
         default: // newest
@@ -148,6 +215,8 @@
     // Bind select-all checkbox
     var sa = document.getElementById('gvSelectAll');
     if (sa) {
+      var pageIdsAll = getPageIds();
+      sa.checked = pageIdsAll.length > 0 && pageIdsAll.every(function (id) { return state.bulkSelected.includes(id); });
       sa.onchange = function () {
         var pageIds = getPageIds();
         if (this.checked) {
@@ -204,29 +273,30 @@
 
   function renderRow(r) {
     var id = esc(r.vid || '');
+    var status = String(r.visit_status || 'scheduled').trim().toLowerCase().replace(/\s+/g, '_');
     return '<tr>' +
       '<td><input type="checkbox" class="gv-row-cb" data-id="' + id + '"></td>' +
-      '<td><code style="font-size:11px;">' + id + '</code></td>' +
+      '<td style="white-space:nowrap;"><code style="font-size:11px;">' + id + '</code></td>' +
       '<td><strong>' + esc(r.visitor_name || '—') + '</strong></td>' +
-      '<td>' + esc(r.visitor_contact || '—') + '</td>' +
-      '<td><span style="font-weight:700;color:var(--primary);">' + esc(r.guest_room || '—') + '</span></td>' +
+      '<td style="white-space:nowrap;">' + esc(r.visitor_contact || '—') + '</td>' +
+      '<td style="white-space:nowrap;"><span style="font-weight:700;color:var(--primary);">' + esc(r.guest_room || '—') + '</span></td>' +
       '<td>' + esc(r.guest_name || '—') + '</td>' +
       '<td>' + guestResponseBadge(r.guest_response) + '</td>' +
       '<td style="white-space:nowrap;font-size:12px;">' + esc(fmtDateTime(r.visit_time)) + '</td>' +
       '<td style="white-space:nowrap;font-size:12px;">' + (r.leave_time ? esc(fmtDateTime(r.leave_time)) : '<span style="color:#94a3b8;">—</span>') + '</td>' +
-      '<td>' + visitStatusBadge(r.visit_status) + '</td>' +
-      '<td>' +
-        '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
-          actionBtn('eye', 'View', 'data-gv-view="' + id + '"', 'var(--text-light)') +
+      '<td>' + visitStatusBadge(status) + '</td>' +
+      '<td style="white-space:nowrap;">' +
+        '<div style="display:flex;gap:5px;flex-wrap:nowrap;">' +
+          actionBtn('eye', 'View Details', 'data-gv-view="' + id + '"', 'var(--text-light)') +
           (App.can('guest_visits.edit') ?
-            actionBtn('pen', 'Edit', 'data-gv-edit="' + id + '"', 'var(--primary)') +
-            (String(r.visit_status || '').toLowerCase() === 'scheduled' ?
+            actionBtn('pen', 'Edit Visit', 'data-gv-edit="' + id + '"', 'var(--primary)') +
+            (status === 'scheduled' ?
               actionBtn('door-open', 'Check In', 'data-gv-checkin="' + id + '"', '#10b981') : '') +
-            (String(r.visit_status || '').toLowerCase() === 'checked_in' ?
+            (status === 'checked_in' ?
               actionBtn('door-closed', 'Check Out', 'data-gv-checkout="' + id + '"', '#3b82f6') : '')
             : '') +
           (App.can('guest_visits.delete') ?
-            actionBtn('trash', 'Delete', 'data-gv-delete="' + id + '"', '#ef4444') : '') +
+            actionBtn('trash', 'Delete Visit', 'data-gv-delete="' + id + '"', '#ef4444') : '') +
         '</div>' +
       '</td>' +
     '</tr>';
@@ -267,22 +337,42 @@
      QUICK ACTIONS
      ===================================================== */
   function quickStatus(id, status) {
-    google.script.run
-      .withSuccessHandler(function () {
-        toast('Visit status updated.');
-        loadAll();
-      })
-      .withFailureHandler(function (err) {
-        toast('Error: ' + (err && err.message ? err.message : 'Update failed.'), 'error');
-      })
-      .updateVisitStatus(id, status);
+    var sid = getSid();
+    if (status === 'checked_out') {
+      google.script.run
+        .withSuccessHandler(function () {
+          toast('Visitor checked out.');
+          loadAll();
+        })
+        .withFailureHandler(function (err) {
+          toast('Error: ' + (err && err.message ? err.message : 'Update failed.'), 'error');
+        })
+        .updateVisitStatus(id, status, localNowStr(), sid);
+    } else {
+      google.script.run
+        .withSuccessHandler(function () {
+          toast('Visit status updated.');
+          loadAll();
+        })
+        .withFailureHandler(function (err) {
+          toast('Error: ' + (err && err.message ? err.message : 'Update failed.'), 'error');
+        })
+        .updateVisitStatus(id, status, sid);
+    }
   }
 
   /* =====================================================
      DELETE
      ===================================================== */
+  function confirmAction(message, title) {
+    if (typeof App.confirmModal === 'function') {
+      return App.confirmModal(message, title);
+    }
+    return Promise.resolve(window.confirm(message));
+  }
+
   async function doDelete(id) {
-    if (!(await App.confirmModal('Delete this visit record? This cannot be undone.', 'Delete Visit'))) return;
+    if (!(await confirmAction('Delete this visit record? This cannot be undone.', 'Delete Visit'))) return;
     google.script.run
       .withSuccessHandler(function () {
         toast('Visit deleted.');
@@ -291,13 +381,13 @@
       .withFailureHandler(function (err) {
         toast('Delete failed: ' + (err && err.message ? err.message : ''), 'error');
       })
-      .deleteGuestVisit(id);
+      .deleteGuestVisit(id, getSid());
   }
 
   async function doBulkDelete() {
     var n = state.bulkSelected.length;
     if (!n) return;
-    if (!(await App.confirmModal('Delete ' + n + ' selected visit record(s)? This cannot be undone.', 'Bulk Delete'))) return;
+    if (!(await confirmAction('Delete ' + n + ' selected visit record(s)? This cannot be undone.', 'Bulk Delete'))) return;
     var ids = state.bulkSelected.slice();
     google.script.run
       .withSuccessHandler(function (res) {
@@ -308,54 +398,58 @@
       .withFailureHandler(function (err) {
         toast('Bulk delete failed: ' + (err && err.message ? err.message : ''), 'error');
       })
-      .deleteGuestVisitsBulk(ids);
+      .deleteGuestVisitsBulk(ids, getSid());
   }
 
   /* =====================================================
      ADD / EDIT MODAL
      ===================================================== */
   function openAddModal() {
+    if (!App.can('guest_visits.create')) {
+      toast('Permission denied: You cannot register guest visits.', 'error');
+      return;
+    }
     state.editingId = null;
+    state.isSaving = false;
     setModalTitle('Register Guest Visit');
     clearForm();
-    // Default visit time to now
-    var now = new Date();
-    var padded = now.getFullYear() + '-' +
-      String(now.getMonth() + 1).padStart(2, '0') + '-' +
-      String(now.getDate()).padStart(2, '0') + 'T' +
-      String(now.getHours()).padStart(2, '0') + ':' +
-      String(now.getMinutes()).padStart(2, '0');
-    var vt = document.getElementById('gvVisitTime');
-    if (vt) vt.value = padded;
+    resetSaveBtn(false);
+    setVal('gvVisitTime', nowDatetimeLocal());
     showModal('gvModalBackdrop');
   }
 
   function openEditModal(id) {
-    var r = state.all.find(function (x) { return x.vid === id; });
+    if (!App.can('guest_visits.edit')) {
+      toast('Permission denied: You cannot edit guest visits.', 'error');
+      return;
+    }
+    var r = state.all.find(function (x) { return String(x.vid || '') === String(id || ''); });
     if (!r) { toast('Record not found.', 'error'); return; }
-    state.editingId = id;
-    setModalTitle('Edit Guest Visit');
-    setVal('gvFormId',          r.vid             || '');
-    setVal('gvVisitorName',     r.visitor_name    || '');
-    setVal('gvVisitorContact',  r.visitor_contact || '');
-    setVal('gvGuestRoom',       r.guest_room      || '');
-    setVal('gvGuestName',       r.guest_name      || '');
-    setVal('gvGuestResponse',   r.guest_response  || 'pending');
-    setVal('gvVisitTime',       toDatetimeLocal(r.visit_time));
-    setVal('gvLeaveTime',       toDatetimeLocal(r.leave_time));
-    setVal('gvPurpose',         r.purpose         || '');
-    setVal('gvNotes',           r.notes           || '');
-    setVal('gvVisitStatus',     r.visit_status    || 'scheduled');
+    state.editingId = String(r.vid || id);
+    state.isSaving = false;
+    setModalTitle('Edit Guest Visit (' + state.editingId + ')');
+    resetSaveBtn(true);
+
+    var resp = String(r.guest_response || 'pending').trim().toLowerCase();
+    if (!['pending', 'approved', 'denied'].includes(resp)) resp = 'pending';
+
+    var st = String(r.visit_status || 'scheduled').trim().toLowerCase().replace(/\s+/g, '_');
+    if (!['scheduled', 'checked_in', 'checked_out', 'cancelled'].includes(st)) st = 'scheduled';
+
+    setVal('gvFormId',         state.editingId);
+    setVal('gvVisitorName',    r.visitor_name    || '');
+    setVal('gvVisitorContact', r.visitor_contact || '');
+    setVal('gvGuestRoom',      r.guest_room      || '');
+    setVal('gvGuestName',      r.guest_name      || '');
+    setVal('gvGuestResponse',  resp);
+    setVal('gvVisitTime',      toDatetimeLocal(r.visit_time));
+    setVal('gvLeaveTime',      toDatetimeLocal(r.leave_time));
+    setVal('gvPurpose',        r.purpose         || '');
+    setVal('gvNotes',          r.notes           || '');
+    setVal('gvVisitStatus',    st);
+
     hideFormError();
     showModal('gvModalBackdrop');
-  }
-
-  function toDatetimeLocal(dt) {
-    if (!dt) return '';
-    // Server format: "yyyy-MM-dd HH:mm:ss" or ISO
-    var s = String(dt).replace(' ', 'T');
-    if (s.length > 16) s = s.substring(0, 16);
-    return s;
   }
 
   function clearForm() {
@@ -371,56 +465,78 @@
   }
 
   function saveVisit() {
-    var saveBtn = document.getElementById('gvModalSave');
-    if (saveBtn) { saveBtn.disabled = true; saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...'; }
+    if (state.isSaving) return;
     hideFormError();
+
+    var visitRaw = getVal('gvVisitTime');
+    var leaveRaw = getVal('gvLeaveTime');
 
     var data = {
       visitor_name:    getVal('gvVisitorName'),
       visitor_contact: getVal('gvVisitorContact'),
       guest_room:      getVal('gvGuestRoom'),
       guest_name:      getVal('gvGuestName'),
-      guest_response:  getVal('gvGuestResponse'),
-      visit_time:      getVal('gvVisitTime').replace('T', ' '),
-      leave_time:      getVal('gvLeaveTime').replace('T', ' '),
+      guest_response:  getVal('gvGuestResponse') || 'pending',
+      visit_time:      visitRaw ? visitRaw.replace('T', ' ') : '',
+      leave_time:      leaveRaw ? leaveRaw.replace('T', ' ') : '',
       purpose:         getVal('gvPurpose'),
       notes:           getVal('gvNotes'),
-      visit_status:    getVal('gvVisitStatus')
+      visit_status:    getVal('gvVisitStatus') || 'scheduled'
     };
 
     // Client-side validation
-    if (!data.visitor_name)    { showFormError('Visitor name is required.');          resetSaveBtn(); return; }
-    if (!data.visitor_contact) { showFormError('Visitor contact is required.');        resetSaveBtn(); return; }
-    if (!data.guest_room)      { showFormError('Guest room number is required.');      resetSaveBtn(); return; }
-    if (!data.guest_name)      { showFormError('Guest name is required.');             resetSaveBtn(); return; }
-    if (!data.visit_time)      { showFormError('Visit / check-in time is required.');  resetSaveBtn(); return; }
+    if (!data.visitor_name)    { showFormError('Visitor name is required.');          return; }
+    if (!data.visitor_contact) { showFormError('Visitor contact is required.');        return; }
+    if (!data.guest_room)      { showFormError('Guest room number is required.');      return; }
+    if (!data.guest_name)      { showFormError('Guest name is required.');             return; }
+    if (!data.visit_time)      { showFormError('Visit / check-in time is required.');  return; }
+    if (data.leave_time && data.leave_time < data.visit_time) {
+      showFormError('Leave / check-out time cannot be earlier than visit / check-in time.');
+      return;
+    }
+
+    var isEdit = !!state.editingId;
+    var saveBtn = document.getElementById('gvModalSave');
+    state.isSaving = true;
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+    }
 
     function onDone() {
-      toast(state.editingId ? 'Visit updated.' : 'Visit registered.');
+      state.isSaving = false;
+      resetSaveBtn(isEdit);
+      toast(isEdit ? 'Visit updated successfully.' : 'Visit registered successfully.');
       hideModal('gvModalBackdrop');
       loadAll();
     }
     function onFail(err) {
+      state.isSaving = false;
+      resetSaveBtn(isEdit);
       showFormError(err && err.message ? err.message : 'Save failed.');
-      resetSaveBtn();
     }
 
-    if (state.editingId) {
+    var sid = getSid();
+    if (isEdit) {
       google.script.run
         .withSuccessHandler(onDone)
         .withFailureHandler(onFail)
-        .updateGuestVisit(state.editingId, data);
+        .updateGuestVisit(state.editingId, data, sid);
     } else {
+      data.client_created_at = localNowSecStr();
       google.script.run
         .withSuccessHandler(onDone)
         .withFailureHandler(onFail)
-        .createGuestVisit(data);
+        .createGuestVisit(data, sid);
     }
   }
 
-  function resetSaveBtn() {
+  function resetSaveBtn(isEdit) {
     var btn = document.getElementById('gvModalSave');
-    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Visit'; }
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> ' + (isEdit ? 'Update Visit' : 'Save Visit');
+    }
   }
 
   function showFormError(msg) {
@@ -436,7 +552,7 @@
      DETAIL VIEW MODAL
      ===================================================== */
   function openDetailModal(id) {
-    var r = state.all.find(function (x) { return x.vid === id; });
+    var r = state.all.find(function (x) { return String(x.vid || '') === String(id || ''); });
     if (!r) { toast('Record not found.', 'error'); return; }
     var body = document.getElementById('gvDetailBody');
     if (!body) return;
@@ -462,11 +578,11 @@
         detailPair('Leave / Check-Out Time', r.leave_time ? fmtDateTime(r.leave_time) : '—') +
         detailPair('Purpose', r.purpose || '—') +
         detailPair('Recorded By', r.recorded_by || '—') +
-        '<div style="grid-column:span 2;">' +
+        '<div class="gv-span-2">' +
           '<div class="gv-detail-label">Notes</div>' +
           '<div class="gv-detail-value" style="white-space:pre-wrap;">' + esc(r.notes || '—') + '</div>' +
         '</div>' +
-        '<div style="grid-column:span 2;">' +
+        '<div class="gv-span-2">' +
           '<div class="gv-detail-label">Created At</div>' +
           '<div class="gv-detail-value">' + esc(fmtDateTime(r.created_at)) + '</div>' +
         '</div>' +
@@ -515,6 +631,10 @@
      BIND UI EVENTS
      ===================================================== */
   function bindEvents() {
+    updatePermissionControls();
+    if (eventsBound) return;
+    eventsBound = true;
+
     // Add button
     var addBtn = document.getElementById('gvAddBtn');
     if (addBtn) addBtn.onclick = openAddModal;
@@ -535,9 +655,34 @@
       if (el) el.onclick = function (e) { if (e.target === el) hideModal(id); };
     });
 
-    // Save button
+    // Form submit & Save button
+    var formEl = document.getElementById('gvForm');
+    if (formEl) {
+      formEl.onsubmit = function (e) {
+        if (e) e.preventDefault();
+        saveVisit();
+      };
+    }
     var saveBtn = document.getElementById('gvModalSave');
     if (saveBtn) saveBtn.onclick = saveVisit;
+
+    // Leave time quick buttons & auto-fill on status = checked_out
+    var setLeaveNowBtn = document.getElementById('gvSetLeaveNowBtn');
+    if (setLeaveNowBtn) {
+      setLeaveNowBtn.onclick = function () { setVal('gvLeaveTime', nowDatetimeLocal()); };
+    }
+    var clearLeaveBtn = document.getElementById('gvClearLeaveBtn');
+    if (clearLeaveBtn) {
+      clearLeaveBtn.onclick = function () { setVal('gvLeaveTime', ''); };
+    }
+    var modalStatusSelect = document.getElementById('gvVisitStatus');
+    if (modalStatusSelect) {
+      modalStatusSelect.onchange = function () {
+        if (this.value === 'checked_out' && !getVal('gvLeaveTime')) {
+          setVal('gvLeaveTime', nowDatetimeLocal());
+        }
+      };
+    }
 
     // Search
     var searchInput = document.getElementById('gvSearchInput');
@@ -576,6 +721,7 @@
       if (responseFilter) responseFilter.value = 'all';
       if (statusFilter) statusFilter.value = 'all';
       if (sortOrder) sortOrder.value = 'newest';
+      document.querySelectorAll('.gv-stat-chip').forEach(function (c) { c.classList.remove('active'); });
       applyFilters();
     };
 
@@ -590,12 +736,6 @@
         applyFilters();
       };
     });
-
-    // Add permission guard
-    if (!App.can('guest_visits.create')) {
-      var addBtnEl = document.getElementById('gvAddBtn');
-      if (addBtnEl) addBtnEl.style.display = 'none';
-    }
   }
 
   /* =====================================================
@@ -608,6 +748,7 @@
       loadAll();
     },
     onShow: function () {
+      bindEvents();
       loadAll();
     }
   };
