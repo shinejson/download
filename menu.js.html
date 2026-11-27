@@ -912,7 +912,7 @@ Pages.menu = (function () {
                   <i class="fa-solid fa-check"></i> Approve
                 </button>
               ` : ''}
-              ${canEdit ? `<button class="btn btn-secondary btn-sm" data-edit="${App.esc(r.mid)}" title="Edit conference menu"><i class="fa-solid fa-pen-to-square"></i> Edit</button>` : ''}
+              ${canEdit && !isApproved ? `<button class="btn btn-secondary btn-sm" data-edit="${App.esc(r.mid)}" title="Edit conference menu"><i class="fa-solid fa-pen-to-square"></i> Edit</button>` : ''}
               ${canDelete ? `<button class="btn btn-danger btn-sm" data-del="${App.esc(r.mid)}" title="Delete conference"><i class="fa-solid fa-trash-can"></i></button>` : ''}
             </td>
           </tr>
@@ -996,6 +996,12 @@ Pages.menu = (function () {
     }
     if (!isEdit && !App.can('menu.create')) {
       App.toast('Permission denied: You cannot create conference records.', 'error');
+      return;
+    }
+
+    // Approved menus are locked and cannot be edited again.
+    if (isEdit && record && String(record.status || '').trim().toLowerCase() === 'approved') {
+      App.toast('Approved menus cannot be edited again.', 'error');
       return;
     }
 
@@ -1534,8 +1540,14 @@ Pages.menu = (function () {
         if (st.confName.trim()) {
           autoDirty = true;
           persistDraftLocally(st);
+          // Server auto-save keeps a draft on the server every interval for
+          // edits (updates the existing record, so no duplicates are created).
+          // Brand-new menus rely on localStorage until the first explicit save.
+          if (isEdit) {
+            performServerAutoSave();
+          }
         }
-      }, 30000);
+      }, 600000);
     }
 
     function stopAutoSave() {
@@ -1544,10 +1556,18 @@ Pages.menu = (function () {
       if (autoInterval) { clearInterval(autoInterval); autoInterval = null; }
     }
 
-    // Mark dirty whenever the user edits anything so auto-save knows there is work to preserve.
+    // Mark dirty and persist to localStorage on every change so a draft survives
+    // a tab/browser close, crash, or power shutdown. The stored draft is offered
+    // for restore when the builder is reopened.
     backdrop.querySelectorAll('input, select, textarea').forEach(function (el) {
-      el.addEventListener('input', function () { autoDirty = true; });
-      el.addEventListener('change', function () { autoDirty = true; });
+      el.addEventListener('input', function () {
+        autoDirty = true;
+        persistDraftLocally(readBuilderStateFromDOM());
+      });
+      el.addEventListener('change', function () {
+        autoDirty = true;
+        persistDraftLocally(readBuilderStateFromDOM());
+      });
     });
 
     startAutoSave();
@@ -1593,10 +1613,14 @@ Pages.menu = (function () {
         menu: JSON.stringify(structuredMenu)
       };
 
-      // A draft that is saved (submitted) moves to Pending so an admin can review
-      // and approve it. "Save as Draft" keeps it as Draft and is handled separately.
-      if (isEdit && record && String(record.status || '').trim().toLowerCase() === 'draft' && confStatus !== 'Approved') {
+      // Primary save ("Save Conference Menu") submits the menu for approval.
+      // A saved menu is never left as "Draft": it becomes "Pending" awaiting
+      // approval (or "Approved" when an admin explicitly approves it).
+      // "Save as Draft" keeps the status as "Draft" and is handled separately.
+      if (String(confStatus || '').trim().toLowerCase() === 'draft') {
         payload.status = 'Pending';
+      } else {
+        payload.status = confStatus;
       }
 
       const saveBtn = backdrop.querySelector('#builderSaveBtn');

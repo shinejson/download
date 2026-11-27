@@ -100,15 +100,20 @@ function updateMenu(id, data) {
     } catch (e) {}
   }
 
-  // Capture the status before the update so draft saves can be identified.
+  // Capture the existing record before the update so draft saves can be identified.
   // Drafts are working copies and must not trigger notification emails.
-  let wasDraft = false;
+  let existing = null;
   try {
-    const existing = (readAll_(MENU_SHEET) || []).find(r => String(r.mid) === String(id));
-    if (existing && String(existing.status || '').trim().toLowerCase() === 'draft') {
-      wasDraft = true;
-    }
+    existing = (readAll_(MENU_SHEET) || []).find(r => String(r.mid) === String(id));
   } catch (e) {}
+
+  // Approved menus are locked and cannot be edited again.
+  if (existing && String(existing.status || '').trim().toLowerCase() === 'approved') {
+    throw new Error('This conference menu has been approved and cannot be edited again.');
+  }
+
+  // Drafts are working copies and must not trigger notification emails.
+  let wasDraft = existing && String(existing.status || '').trim().toLowerCase() === 'draft';
 
   const updated = updateRow_(MENU_SHEET, MENU_ID, id, data);
   if (!wasDraft) {
