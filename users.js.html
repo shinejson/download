@@ -47,6 +47,7 @@ Pages.users = (function () {
           <option value="admin">Admin</option>
           <option value="manager">Manager</option>
           <option value="staff">Staff</option>
+          <option value="reception">Reception</option>
           <option value="viewer">Viewer</option>
         </select>
       </label>
@@ -469,6 +470,7 @@ Pages.users = (function () {
       admin: 'Admin',
       manager: 'Manager',
       staff: 'Staff',
+      reception: 'Reception',
       viewer: 'Viewer'
     };
     return `<span class="role-badge role-${App.esc(role)}">${App.esc(labels[role] || role)}</span>`;
@@ -509,6 +511,7 @@ Pages.users = (function () {
             { value: 'admin', label: 'Admin (Full Access)' },
             { value: 'manager', label: 'Manager (Manage Records)' },
             { value: 'staff', label: 'Staff (Coordinator)' },
+            { value: 'reception', label: 'Reception (Guest Visits Only)' },
             { value: 'viewer', label: 'Viewer (Read-Only)' }
           ]
         },

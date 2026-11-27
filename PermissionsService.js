@@ -3,16 +3,18 @@
  * Role-Based Access Control (RBAC) System
  *
  * Supported Roles:
- * - admin:   Full access to all modules, user administration, and system settings.
- * - manager: Manage categories, items, and menu conferences. No user administration or settings.
- * - staff:   View categories/items, create and edit menu conferences. No delete, user administration, or settings.
- * - viewer:  Read-only access across dashboard, categories, items, and conferences.
+ * - admin:     Full access to all modules, user administration, and system settings.
+ * - manager:   Manage categories, items, menu conferences, and guest visits. No user administration or settings.
+ * - staff:     View categories/items, create and edit menu conferences and guest visits. No delete, user administration, or settings.
+ * - reception: View, register, and edit Guest Visits only. No access to dashboard, catering modules, users, or settings.
+ * - viewer:    Read-only access across dashboard, categories, items, conferences, and guest visits.
  */
 
 const ROLES = {
   ADMIN: 'admin',
   MANAGER: 'manager',
   STAFF: 'staff',
+  RECEPTION: 'reception',
   VIEWER: 'viewer'
 };
 
@@ -43,6 +45,9 @@ const ROLE_PERMISSIONS = {
     'menu.view', 'menu.create', 'menu.edit',
     'guest_visits.view', 'guest_visits.create', 'guest_visits.edit'
   ],
+  reception: [
+    'guest_visits.view', 'guest_visits.create', 'guest_visits.edit'
+  ],
   viewer: [
     'dashboard.view',
     'categories.view',
@@ -59,8 +64,9 @@ const ROLE_PERMISSIONS = {
 function getAvailableRoles() {
   return [
     { value: 'admin', label: 'Admin (Full Access)', description: 'Full access to all modules, users & settings' },
-    { value: 'manager', label: 'Manager (Manage Records)', description: 'Manage categories, items & conferences' },
-    { value: 'staff', label: 'Staff (Coordinator)', description: 'Create and edit conferences; view categories & items' },
+    { value: 'manager', label: 'Manager (Manage Records)', description: 'Manage categories, items, conferences & guest visits' },
+    { value: 'staff', label: 'Staff (Coordinator)', description: 'Create and edit conferences & guest visits; view categories & items' },
+    { value: 'reception', label: 'Reception (Guest Visits Only)', description: 'Register, view, and update guest visits only' },
     { value: 'viewer', label: 'Viewer (Read-Only)', description: 'Read-only access across all records' }
   ];
 }
@@ -164,5 +170,6 @@ function requirePermission_(permission, opt_context) {
 function canAccessPage_(page, opt_context) {
   const user = getCurrentUser_(opt_context);
   if (!user) return false;
-  return hasRolePermission_(user.role, page + '.view');
+  const permPage = String(page || '').replace(/-/g, '_');
+  return hasRolePermission_(user.role, permPage + '.view');
 }

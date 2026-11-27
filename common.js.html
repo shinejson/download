@@ -27,8 +27,38 @@ var App = window.App = (function () {
   }
 
   function canView(page) {
-    if (!page || page === 'dashboard' || page === 'search') return true;
-    return can(page + '.view');
+    if (!page || !currentUser) return false;
+    if (page === 'search') {
+      return can('dashboard.view') || can('categories.view') || can('meals.view') || can('items.view') || can('menu.view');
+    }
+    if (page === 'meal') page = 'meals';
+    const permPage = String(page).replace(/-/g, '_');
+    return can(permPage + '.view');
+  }
+
+  function getDefaultLandingPage() {
+    if (canView('dashboard')) return 'dashboard';
+    const order = ['guest-visits', 'categories', 'meals', 'items', 'menu', 'users', 'settings'];
+    for (let i = 0; i < order.length; i++) {
+      if (canView(order[i])) return order[i];
+    }
+    return 'guest-visits';
+  }
+
+  const initializedPages = {};
+  function initAllowedPages() {
+    const pageKeys = ['dashboard', 'categories', 'meals', 'items', 'menu', 'users', 'settings', 'search', 'guest-visits'];
+    pageKeys.forEach(k => {
+      if (initializedPages[k] || !canView(k)) return;
+      if (window.Pages && window.Pages[k] && typeof window.Pages[k].init === 'function') {
+        try {
+          window.Pages[k].init();
+          initializedPages[k] = true;
+        } catch (err) {
+          console.error('Error initializing ' + k + ' page:', err);
+        }
+      }
+    });
   }
 
   function getStoredAuth() {
@@ -201,11 +231,14 @@ var App = window.App = (function () {
             saveStoredAuth(res.user, remember);
             currentUser = res.user;
             userPermissions = Array.isArray(res.user.permissions) ? res.user.permissions : [];
+            const landing = canView(currentPage) ? currentPage : getDefaultLandingPage();
+            currentPage = landing;
             showAppShell();
             setTopbarUser(currentUser);
             applyRolePermissions();
+            initAllowedPages();
             startSessionTimer();
-            navigate(currentPage || 'dashboard');
+            navigate(landing, true);
             toast('Welcome, ' + (res.user.fullName || res.user.username) + '!');
           } else {
             if (submitBtn) {
@@ -345,10 +378,22 @@ var App = window.App = (function () {
       link.style.display = allowed ? '' : 'none';
     });
 
-    // 2. If current page is unauthorized, route back to dashboard
+    // Hide topnav search, notifications, and settings menu item when unauthorized
+    const topSearch = document.getElementById('topnav-search');
+    if (topSearch) topSearch.style.display = canView('search') ? '' : 'none';
+
+    const notifWrap = document.querySelector('.notification-wrapper');
+    if (notifWrap) notifWrap.style.display = canView('dashboard') ? '' : 'none';
+
+    const profileSettings = document.getElementById('profileSettingsBtn');
+    if (profileSettings) profileSettings.style.display = canView('settings') ? '' : 'none';
+
+    // 2. If current page is unauthorized, route to allowed default landing page
     if (!canView(currentPage)) {
-      toast('Access Denied: You do not have permission to view the ' + (TITLES[currentPage] || currentPage) + ' page.', 'error');
-      navigate('dashboard', true);
+      const fallback = getDefaultLandingPage();
+      if (currentPage !== fallback && canView(fallback)) {
+        navigate(fallback, true);
+      }
     } else {
       // Re-trigger onShow to let active page update its buttons
       if (window.Pages && window.Pages[currentPage] && typeof window.Pages[currentPage].onShow === 'function') {
@@ -748,7 +793,7 @@ var App = window.App = (function () {
     });
 
     window.addEventListener('hashchange', () => {
-      const page = (location.hash || '#dashboard').substring(1);
+      const page = (location.hash || ('#' + getDefaultLandingPage())).substring(1);
       if (ROUTES.includes(page)) navigate(page, false);
     });
 
@@ -781,31 +826,28 @@ var App = window.App = (function () {
 
     currentUser = auth.user;
     userPermissions = Array.isArray(currentUser.permissions) ? currentUser.permissions : [];
+    const startPage = (ROUTES.includes(initialPage) && canView(initialPage))
+      ? initialPage
+      : getDefaultLandingPage();
+    currentPage = startPage;
     showAppShell();
     setTopbarUser(currentUser);
     applyRolePermissions();
     startSessionTimer();
-
-    const pageKeys = ['dashboard', 'categories', 'meals', 'items', 'menu', 'users', 'settings', 'search', 'guest-visits'];
-    pageKeys.forEach(k => {
-      if (window.Pages && window.Pages[k] && typeof window.Pages[k].init === 'function') {
-        try { window.Pages[k].init(); } catch (err) { console.error('Error initializing ' + k + ' page:', err); }
-      }
-    });
-
-    const startPage = ROUTES.includes(initialPage) ? initialPage : 'dashboard';
+    initAllowedPages();
     navigate(startPage, false);
   }
 
   function navigate(page, setHash = true) {
     if (page === 'meal') page = 'meals';
-    if (!ROUTES.includes(page)) page = 'dashboard';
+    if (!ROUTES.includes(page)) page = getDefaultLandingPage();
 
     // Route guard: check page permission if user profile is loaded
     if (currentUser && !canView(page)) {
+      const fallback = getDefaultLandingPage();
       toast('Access Denied: You do not have permission to access the ' + (TITLES[page] || page) + ' page.', 'error');
-      if (currentPage !== 'dashboard') {
-        navigate('dashboard', true);
+      if (currentPage !== fallback && canView(fallback)) {
+        navigate(fallback, true);
       }
       return;
     }
@@ -883,6 +925,7 @@ var App = window.App = (function () {
     const auth = getStoredAuth();
     const sid = (auth && auth.user && auth.user.sid) || '';
     clearStoredAuth();
+    currentPage = 'dashboard';
     window.clearInterval(window.__appSessionTimer__);
     if (window.google && google.script && google.script.run) {
       try { google.script.run.logoutUser(sid); } catch (e) {}
